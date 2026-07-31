@@ -1,5 +1,5 @@
 from fastapi import HTTPException
-
+from app.schema.query_request import QueryRequest
 from app.agents.rag_agent import RagAgent
 from app.core.logger import logger
 
@@ -10,21 +10,26 @@ class QueryService:
 
         self.agent = RagAgent()
 
-    def query(self, query: str):
+    def query(self, request: QueryRequest):
 
         try:
 
             logger.info("========== QUERY STARTED ==========")
 
-            if not query.strip():
+            if not request.query.strip():
 
                 raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
-            logger.info("User Query: %s", query)
+            logger.info("User Query: %s", request.query)
 
-            response = self.agent.invoke(query)
+            response = self.agent.invoke(
+                query=request.query,
+                history=request.history,
+            )
 
             logger.info("========== QUERY COMPLETED ==========")
+            # print(response.status_code)
+            # print(response.text)
 
             return response
 

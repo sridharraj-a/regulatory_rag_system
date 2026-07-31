@@ -115,8 +115,8 @@ def ingest_pdf(file_path: str) -> None:
             separators=[
                 "\n\n",
                 "\n",
-                "Q",
-                "Source:",
+                # "Q",
+                # "Source:",
                 " ",
                 "",
             ],

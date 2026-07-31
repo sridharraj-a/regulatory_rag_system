@@ -48,7 +48,10 @@ def _parse_response(response: Response) -> tuple[dict[str, Any] | None, str | No
 # ------------------------------------------------------------------
 # Query API
 # ------------------------------------------------------------------
-def query_api(question: str) -> tuple[dict[str, Any] | None, str | None]:
+def query_api(
+    query: str,
+    history: list[dict[str, str]] | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
     """
     Submit a regulatory question.
 
@@ -56,14 +59,18 @@ def query_api(question: str) -> tuple[dict[str, Any] | None, str | None]:
         (response_json, error)
     """
 
+    payload = {
+        "query": query,
+        "history": history or [],
+    }
+
     try:
 
         response = requests.post(
             QUERY_API_URL,
-            json={"query": question},
+            json=payload,
             timeout=REQUEST_TIMEOUT,
         )
-
         return _parse_response(response)
 
     except ConnectionError:
