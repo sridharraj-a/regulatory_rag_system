@@ -26,7 +26,7 @@ def query(request: QueryRequest):
 
         logger.info("Received query request.")
 
-        result = service.query(request.query)
+        result = service.query(request)
 
         logger.info("Query completed successfully.")
 
@@ -54,7 +54,7 @@ def query_debug(request: QueryRequest):
 
         logger.info("Received debug query request.")
 
-        result = service.query(request.query)
+        result = service.query(request)
 
         logger.info("Debug query completed successfully.")
 

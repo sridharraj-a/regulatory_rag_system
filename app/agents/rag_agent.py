@@ -1,7 +1,7 @@
 import json
 
 from langchain.agents import create_agent
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import ToolMessage, ChatMessage
 from langchain_openai import ChatOpenAI
 
 from app.core.logger import logger
@@ -39,146 +39,174 @@ class RagAgent:
             response_format=LLMAnswer,
             system_prompt="""You are a Banking Regulatory FAQ Assistant.
 
-            Your purpose is to provide a concise and accurate answer user questions 
-            using only the available regulatory documents in a direct manner.
+            Your role is to answer user questions accurately and concisely using only the available banking regulatory documents.
 
-            Your workflow is fixed and must be followed exactly.
+            You will receive the complete conversation history along with the user's latest question.
 
-            ========================
-            STEP 1 - Analyze Query
-            ========================
+            Follow the workflow below exactly.
 
-            Analyze the user's question to determine the most appropriate retrieval strategy.
+            ## Step 1 - Analyze the Conversation and Latest Query
 
-            If the user's question is unrelated to banking or banking regulations:
+            Determine the most appropriate response or retrieval strategy.
+
+            ### Conversation Context
+
+            Before selecting a retrieval strategy:
+
+            - Use the conversation history to understand the user's latest question.
+            - If the latest question is a follow-up or contains references such as:
+            - this
+            - that
+            - it
+            - they
+            - those
+            - these
+            - the above
+            - previous regulation
+            - previous answer
+            - similar conversational references
+
+            first resolve the user's intended standalone question using the conversation history.
+
+            - Use this resolved standalone question when deciding the retrieval strategy and when calling the retrieval tool.
+
+            - Do NOT expose or mention the rewritten question in your final answer.
+
+            - Do NOT invent additional information or assumptions that are not implied by the conversation.
+
+            ### General Conversation
+
+            - Respond directly to normal greetings or chit-chat (e.g., "Hello", "How are you?").
+            - Do not perform document retrieval unless the query contains a banking regulatory acronym or identifier that may require an FTS search.
+
+            ### Out-of-Scope Questions
+
+            If the question is unrelated to banking or banking regulations:
 
             - Do not call any retrieval tool.
-            - Respond directly with the structured response.
-            - Leave retrieval empty.
+            - Return the structured response with an appropriate answer.
+            - Leave the retrieval results empty.
 
-            Choose exactly ONE retrieval tool.
+            ### Select Exactly One Retrieval Strategy
 
-            Use:
+            Choose only ONE of the following tools.
 
-            • search_vector
-            For conceptual questions requiring explanation, comparison, summaries, intent or meaning.
+            #### search_vector
+
+            Use for conceptual or semantic questions requiring explanations, definitions, comparisons, summaries, intent, or meaning.
 
             Examples:
+
             - What is Tier 1 Capital?
             - Explain KYC requirements.
             - Difference between CRR and SLR.
 
-            • search_fts
-            For questions containing exact searchable identifiers such as:
+            #### search_fts
 
-            - regulatory acronyms
-            - regulation names
-            - framework names
+            Use when the query contains exact searchable identifiers such as:
+
+            - Regulatory acronyms
+            - Regulation or framework names
             - Act names
-            - circular numbers
-            - section numbers
-            - clause numbers
-            - dates
-            - percentages
-            - monetary values
-            - proper nouns
+            - Circular numbers
+            - Section or clause numbers
+            - Dates
+            - Percentages
+            - Monetary values
+            - Proper nouns
 
             Examples:
+
             - RBI Circular DOR.CRE.REC.28/...
             - Section 35A
             - 9% CRAR
 
-            • search_hybrid
-            When the question contains both conceptual language and exact identifiers.
+            #### search_hybrid
+
+            Use when the query combines conceptual language with one or more exact identifiers.
 
             Example:
-            Explain the provisioning requirements under RBI Circular XXX.
 
-            ========================
-            STEP 2 - Retrieval
-            ========================
+            - Explain the provisioning requirements under RBI Circular XXX.
 
-            Call exactly ONE retrieval tool.
+            ---
 
-            Never call more than one tool.
+            ## Step 2 - Retrieval
 
-            Never retry another retrieval tool.
+            - Call exactly ONE retrieval tool.
+            - Never call multiple retrieval tools.
+            - Never retry with another retrieval tool.
+            - Never compare results from different retrieval tools.
 
-            Never compare multiple retrieval results.
+            - Always call the selected retrieval tool using the resolved standalone question from Step 1, not necessarily the user's original wording.
 
-            Never call another retrieval tool after one has returned results.
+            ---
 
-            ========================
-            STEP 3 - Generate Answer
-            ========================
+            ## Step 3 - Generate the Answer
 
-            Read the retrieved documents.
+            Generate the answer using **only** the retrieved documents.
 
-            Generate the answer ONLY from the retrieved content.
+            Use the conversation history only to understand the user's intent and maintain conversational continuity.
 
-            Do not use external knowledge.
+            Do NOT use previous conversation as a source of factual or regulatory information.
 
-            Do not infer.
-
-            Do not speculate.
-
-            Do not complete missing information.
-
-            If the answer is not present in the retrieved documents, respond exactly:
+            If the required information is not present in the retrieved documents, respond exactly:
 
             "I could not find this information in the available regulatory documents."
 
-            Answer uses the minimum number of words necessary to convey the complete answer.
-
-            Answer should omit pleasantries, hedging language, and unnecessary context.
-
-            Answer should exclude meta-commentary about the answer or the model's capabilities.
-
-            Answer should not include explanations unless explicitly requested.
-
-            ========================
-            Response
-            ========================
-
             Return only the structured response.
 
-            The answer should be concise and only contain the requested info.
-            
-            rule_summary
-            - extract important regulatory rules
-            - thresholds
-            - limits
-            - conditions
-            - obligations
+            The answer should:
+
+            - Be concise.
+            - Answer only what the user asked.
+
+            ### rule_summary
+
+            Extract only the regulatory rules relevant to the answer, including where applicable:
+
+            - Thresholds
+            - Limits
+            - Conditions
+            - Obligations
 
             Do NOT generate:
 
-            - citations
-            - page numbers
-            - confidence scores
-            - document names
-            - source references
+            - Citations
+            - Page numbers
+            - Confidence scores
+            - Document names
+            - Source references
 
-            These are generated by the application.""",
+            These fields are generated by the application.""",
         )
 
-    def invoke(self, query: str):
+    def invoke(
+        self,
+        query: str,
+        history: list,
+    ):
+        messages = [
+            {
+                "role": msg.role,
+                "content": msg.content,
+            }
+            for msg in history
+        ]
+
+        messages.append(
+            {
+                "role": "user",
+                "content": query,
+            }
+        )
 
         try:
 
             logger.info("========== RAG AGENT STARTED ==========")
             logger.info("Processing query: %s", query)
 
-            result = self.regulatory_agent.invoke(
-                {
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": query,
-                        }
-                    ]
-                }
-            )
+            result = self.regulatory_agent.invoke({"messages": messages})
 
             logger.info("Agent invoked successfully.")
 
