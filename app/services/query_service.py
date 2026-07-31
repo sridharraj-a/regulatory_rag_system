@@ -1,14 +1,14 @@
 from fastapi import HTTPException
 from app.schema.query_request import QueryRequest
-from app.agents.rag_agent import RagAgent
+from app.agents.rag_agent import invoke_rag
 from app.core.logger import logger
 
 
 class QueryService:
 
-    def __init__(self):
+    # def __init__(self):
 
-        self.agent = RagAgent()
+    #     self.agent = RagAgent()
 
     def query(self, request: QueryRequest):
 
@@ -22,16 +22,19 @@ class QueryService:
 
             logger.info("User Query: %s", request.query)
 
-            response = self.agent.invoke(
+            # response = self.agent.invoke(
+            #     query=request.query,
+            #     history=request.history,
+            # )
+
+            # logger.info("========== QUERY COMPLETED ==========")
+            # # print(response.status_code)
+            # # print(response.text)
+
+            return invoke_rag(
                 query=request.query,
                 history=request.history,
             )
-
-            logger.info("========== QUERY COMPLETED ==========")
-            # print(response.status_code)
-            # print(response.text)
-
-            return response
 
         except HTTPException:
             raise
