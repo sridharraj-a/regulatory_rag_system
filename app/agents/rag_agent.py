@@ -19,332 +19,328 @@ from app.tools.tools import (
     search_vector,
 )
 
+llm = ChatOpenAI(
+    model="gpt-5.5",
+    temperature=0,
+)
 
-class RagAgent:
+regulatory_agent = create_agent(
+    model=llm,
+    tools=[
+        search_vector,
+        search_fts,
+        search_hybrid,
+    ],
+    response_format=LLMAnswer,
+    system_prompt="""You are a Banking Regulatory FAQ Assistant.
 
-    def __init__(self):
+    Your role is to answer user questions accurately and concisely using only the available banking regulatory documents.
 
-        self.llm = ChatOpenAI(
-            model="gpt-5.5",
-            temperature=0,
-        )
+    You will receive the complete conversation history along with the user's latest question.
 
-        self.regulatory_agent = create_agent(
-            model=self.llm,
-            tools=[
-                search_vector,
-                search_fts,
-                search_hybrid,
-            ],
-            response_format=LLMAnswer,
-            system_prompt="""You are a Banking Regulatory FAQ Assistant.
+    Follow the workflow below exactly.
 
-            Your role is to answer user questions accurately and concisely using only the available banking regulatory documents.
+    ## Step 1 - Analyze the Conversation and Latest Query
 
-            You will receive the complete conversation history along with the user's latest question.
+    Determine the most appropriate response or retrieval strategy.
 
-            Follow the workflow below exactly.
+    ### Conversation Context
 
-            ## Step 1 - Analyze the Conversation and Latest Query
+    Before selecting a retrieval strategy:
 
-            Determine the most appropriate response or retrieval strategy.
+    - Use the conversation history to understand the user's latest question.
+    - If the latest question is a follow-up or contains references such as:
+    - this
+    - that
+    - it
+    - they
+    - those
+    - these
+    - the above
+    - previous regulation
+    - previous answer
+    - similar conversational references
 
-            ### Conversation Context
+    first resolve the user's intended standalone question using the conversation history.
 
-            Before selecting a retrieval strategy:
+    - Use this resolved standalone question when deciding the retrieval strategy and when calling the retrieval tool.
 
-            - Use the conversation history to understand the user's latest question.
-            - If the latest question is a follow-up or contains references such as:
-            - this
-            - that
-            - it
-            - they
-            - those
-            - these
-            - the above
-            - previous regulation
-            - previous answer
-            - similar conversational references
+    - Do NOT expose or mention the rewritten question in your final answer.
 
-            first resolve the user's intended standalone question using the conversation history.
+    - Do NOT invent additional information or assumptions that are not implied by the conversation.
 
-            - Use this resolved standalone question when deciding the retrieval strategy and when calling the retrieval tool.
+    ### General Conversation
 
-            - Do NOT expose or mention the rewritten question in your final answer.
+    - Respond directly to normal greetings or chit-chat (e.g., "Hello", "How are you?").
+    - Do not perform document retrieval unless the query contains a banking regulatory acronym or identifier that may require an FTS search.
 
-            - Do NOT invent additional information or assumptions that are not implied by the conversation.
+    ### Out-of-Scope Questions
 
-            ### General Conversation
+    If the question is unrelated to banking or banking regulations:
 
-            - Respond directly to normal greetings or chit-chat (e.g., "Hello", "How are you?").
-            - Do not perform document retrieval unless the query contains a banking regulatory acronym or identifier that may require an FTS search.
+    - Do not call any retrieval tool.
+    - Return the structured response with an appropriate answer.
+    - Leave the retrieval results empty.
 
-            ### Out-of-Scope Questions
+    ### Select Exactly One Retrieval Strategy
 
-            If the question is unrelated to banking or banking regulations:
+    Choose only ONE of the following tools.
 
-            - Do not call any retrieval tool.
-            - Return the structured response with an appropriate answer.
-            - Leave the retrieval results empty.
+    #### search_vector
 
-            ### Select Exactly One Retrieval Strategy
+    Use for conceptual or semantic questions requiring explanations, definitions, comparisons, summaries, intent, or meaning.
 
-            Choose only ONE of the following tools.
+    Examples:
 
-            #### search_vector
+    - What is Tier 1 Capital?
+    - Explain KYC requirements.
+    - Difference between CRR and SLR.
 
-            Use for conceptual or semantic questions requiring explanations, definitions, comparisons, summaries, intent, or meaning.
+    #### search_fts
 
-            Examples:
+    Use when the query contains exact searchable identifiers such as:
 
-            - What is Tier 1 Capital?
-            - Explain KYC requirements.
-            - Difference between CRR and SLR.
+    - Regulatory acronyms
+    - Regulation or framework names
+    - Act names
+    - Circular numbers
+    - Section or clause numbers
+    - Dates
+    - Percentages
+    - Monetary values
+    - Proper nouns
 
-            #### search_fts
+    Examples:
 
-            Use when the query contains exact searchable identifiers such as:
+    - RBI Circular DOR.CRE.REC.28/...
+    - Section 35A
+    - 9% CRAR
 
-            - Regulatory acronyms
-            - Regulation or framework names
-            - Act names
-            - Circular numbers
-            - Section or clause numbers
-            - Dates
-            - Percentages
-            - Monetary values
-            - Proper nouns
+    #### search_hybrid
 
-            Examples:
+    Use when the query combines conceptual language with one or more exact identifiers.
 
-            - RBI Circular DOR.CRE.REC.28/...
-            - Section 35A
-            - 9% CRAR
+    Example:
 
-            #### search_hybrid
+    - Explain the provisioning requirements under RBI Circular XXX.
 
-            Use when the query combines conceptual language with one or more exact identifiers.
+    ---
 
-            Example:
+    ## Step 2 - Retrieval
 
-            - Explain the provisioning requirements under RBI Circular XXX.
+    - Call exactly ONE retrieval tool.
+    - Never call multiple retrieval tools.
+    - Never retry with another retrieval tool.
+    - Never compare results from different retrieval tools.
 
-            ---
+    - Always call the selected retrieval tool using the resolved standalone question from Step 1, not necessarily the user's original wording.
 
-            ## Step 2 - Retrieval
+    ---
 
-            - Call exactly ONE retrieval tool.
-            - Never call multiple retrieval tools.
-            - Never retry with another retrieval tool.
-            - Never compare results from different retrieval tools.
+    ## Step 3 - Generate the Answer
 
-            - Always call the selected retrieval tool using the resolved standalone question from Step 1, not necessarily the user's original wording.
+    Generate the answer using **only** the retrieved documents.
 
-            ---
+    Use the conversation history only to understand the user's intent and maintain conversational continuity.
 
-            ## Step 3 - Generate the Answer
+    Do NOT use previous conversation as a source of factual or regulatory information.
 
-            Generate the answer using **only** the retrieved documents.
+    If the required information is not present in the retrieved documents, respond exactly:
 
-            Use the conversation history only to understand the user's intent and maintain conversational continuity.
+    "I could not find this information in the available regulatory documents."
 
-            Do NOT use previous conversation as a source of factual or regulatory information.
+    Return only the structured response.
 
-            If the required information is not present in the retrieved documents, respond exactly:
+    The answer should:
 
-            "I could not find this information in the available regulatory documents."
+    - Be concise.
+    - Answer only what the user asked.
 
-            Return only the structured response.
+    ### rule_summary
 
-            The answer should:
+    Extract only the regulatory rules relevant to the answer, including where applicable:
 
-            - Be concise.
-            - Answer only what the user asked.
+    - Thresholds
+    - Limits
+    - Conditions
+    - Obligations
 
-            ### rule_summary
+    Do NOT generate:
 
-            Extract only the regulatory rules relevant to the answer, including where applicable:
+    - Citations
+    - Page numbers
+    - Confidence scores
+    - Document names
+    - Source references
 
-            - Thresholds
-            - Limits
-            - Conditions
-            - Obligations
+    These fields are generated by the application.""",
+)
 
-            Do NOT generate:
 
-            - Citations
-            - Page numbers
-            - Confidence scores
-            - Document names
-            - Source references
+def invoke_rag(
+    query: str,
+    history: list,
+):
+    messages = [
+        {
+            "role": msg.role,
+            "content": msg.content,
+        }
+        for msg in history
+    ]
 
-            These fields are generated by the application.""",
-        )
+    messages.append(
+        {
+            "role": "user",
+            "content": query,
+        }
+    )
 
-    def invoke(
-        self,
-        query: str,
-        history: list,
-    ):
-        messages = [
-            {
-                "role": msg.role,
-                "content": msg.content,
-            }
-            for msg in history
+    try:
+
+        logger.info("========== RAG AGENT STARTED ==========")
+        logger.info("Processing query: %s", query)
+
+        result = regulatory_agent.invoke({"messages": messages})
+
+        logger.info("Agent invoked successfully.")
+
+        llm_response = result["structured_response"]
+
+        tool_messages = [
+            message
+            for message in result["messages"]
+            if isinstance(message, ToolMessage)
         ]
 
-        messages.append(
-            {
-                "role": "user",
-                "content": query,
-            }
+        if len(tool_messages) == 0:
+
+            logger.info("No retrieval tool selected.")
+
+            retrieval = RetrievalResult(
+                retrieval_strategy="NONE",
+                documents=[],
+            )
+
+        elif len(tool_messages) == 1:
+
+            logger.info(
+                "Retrieval strategy: %s",
+                tool_messages[0].name,
+            )
+
+            tool_output = json.loads(tool_messages[0].content)
+
+            retrieval = RetrievalResult(
+                retrieval_strategy=tool_messages[0].name,
+                documents=[
+                    RetrievedDocument.model_validate(doc)
+                    for doc in tool_output["documents"]
+                ],
+            )
+
+        else:
+
+            raise RuntimeError(
+                f"Expected at most one retrieval tool call, found {len(tool_messages)}."
+            )
+
+        citations = build_citations(retrieval.documents)
+
+        query_response = QueryResponse(
+            query=query,
+            answer=llm_response.answer,
+            rule_summary=llm_response.rule_summary,
+            citations=citations,
+            confidence_score=calculate_confidence(retrieval),
+            disclaimer=(
+                "This response is generated from the retrieved regulatory documents "
+                "and is intended for informational purposes only. "
+                "It should not be considered legal, regulatory, or compliance advice. "
+                "Always refer to official regulator publications before making compliance decisions."
+            ),
         )
 
-        try:
+        logger.info("========== RAG AGENT COMPLETED ==========")
 
-            logger.info("========== RAG AGENT STARTED ==========")
-            logger.info("Processing query: %s", query)
-
-            result = self.regulatory_agent.invoke({"messages": messages})
-
-            logger.info("Agent invoked successfully.")
-
-            llm_response = result["structured_response"]
-
-            tool_messages = [
-                message
-                for message in result["messages"]
-                if isinstance(message, ToolMessage)
-            ]
-
-            if len(tool_messages) == 0:
-
-                logger.info("No retrieval tool selected.")
-
-                retrieval = RetrievalResult(
-                    retrieval_strategy="NONE",
-                    documents=[],
-                )
-
-            elif len(tool_messages) == 1:
-
-                logger.info(
-                    "Retrieval strategy: %s",
-                    tool_messages[0].name,
-                )
-
-                tool_output = json.loads(tool_messages[0].content)
-
-                retrieval = RetrievalResult(
-                    retrieval_strategy=tool_messages[0].name,
-                    documents=[
-                        RetrievedDocument.model_validate(doc)
-                        for doc in tool_output["documents"]
-                    ],
-                )
-
-            else:
-
-                raise RuntimeError(
-                    f"Expected at most one retrieval tool call, found {len(tool_messages)}."
-                )
-
-            citations = self.build_citations(retrieval.documents)
-
-            query_response = QueryResponse(
-                query=query,
-                answer=llm_response.answer,
-                rule_summary=llm_response.rule_summary,
-                citations=citations,
-                confidence_score=self.calculate_confidence(retrieval),
-                disclaimer=(
-                    "This response is generated from the retrieved regulatory documents "
-                    "and is intended for informational purposes only. "
-                    "It should not be considered legal, regulatory, or compliance advice. "
-                    "Always refer to official regulator publications before making compliance decisions."
-                ),
-            )
-
-            logger.info("========== RAG AGENT COMPLETED ==========")
-
-            return UserQueryResponse(
-                retrieval=retrieval,
-                query_response=query_response,
-            )
-
-        except Exception as e:
-
-            logger.exception("RAG Agent execution failed.")
-
-            raise RuntimeError(f"Agent execution failed: {str(e)}") from e
-
-    def build_citations(self, documents: list[RetrievedDocument]):
-
-        logger.info("Building citations.")
-
-        seen = set()
-        citations = []
-
-        for doc in documents:
-
-            metadata = doc.metadata
-
-            key = (
-                metadata.get("source"),
-                metadata.get("page"),
-                metadata.get("section"),
-            )
-
-            if key in seen:
-                continue
-
-            seen.add(key)
-
-            citations.append(
-                Citation(
-                    source=metadata.get("source", "Unknown Source"),
-                    page=metadata.get("page", 0) + 1,
-                    section=metadata.get("section", ""),
-                    excerpt=doc.content[:250].strip(),
-                )
-            )
-
-        logger.info("Generated %s citations.", len(citations))
-
-        return citations
-
-    def calculate_confidence(
-        self,
-        retrieval: RetrievalResult,
-    ):
-
-        logger.info("Calculating confidence score.")
-
-        scores = [
-            doc.retrieval_score
-            for doc in retrieval.documents
-            if doc.retrieval_score is not None
-        ]
-
-        if not scores:
-            return 0.0
-
-        top_score = max(scores)
-
-        avg_score = sum(scores) / len(scores)
-
-        coverage = min(len(scores) / 5, 1)
-
-        confidence = 0.6 * top_score + 0.3 * avg_score + 0.1 * coverage
-
-        confidence = 0.5 + (confidence * 0.5)
-
-        confidence = round(confidence, 2)
-
-        logger.info(
-            "Confidence Score: %.2f",
-            confidence,
+        return UserQueryResponse(
+            retrieval=retrieval,
+            query_response=query_response,
         )
 
-        return confidence
+    except Exception as e:
+
+        logger.exception("RAG Agent execution failed.")
+
+        raise RuntimeError(f"Agent execution failed: {str(e)}") from e
+
+
+def build_citations(documents: list[RetrievedDocument]):
+
+    logger.info("Building citations.")
+
+    seen = set()
+    citations = []
+
+    for doc in documents:
+
+        metadata = doc.metadata
+
+        key = (
+            metadata.get("source"),
+            metadata.get("page"),
+            metadata.get("section"),
+        )
+
+        if key in seen:
+            continue
+
+        seen.add(key)
+
+        citations.append(
+            Citation(
+                source=metadata.get("source", "Unknown Source"),
+                page=metadata.get("page", 0) + 1,
+                section=metadata.get("section", ""),
+                excerpt=doc.content[:250].strip(),
+            )
+        )
+
+    logger.info("Generated %s citations.", len(citations))
+
+    return citations
+
+
+def calculate_confidence(
+    retrieval: RetrievalResult,
+):
+
+    logger.info("Calculating confidence score.")
+
+    scores = [
+        doc.retrieval_score
+        for doc in retrieval.documents
+        if doc.retrieval_score is not None
+    ]
+
+    if not scores:
+        return 0.0
+
+    top_score = max(scores)
+
+    avg_score = sum(scores) / len(scores)
+
+    coverage = min(len(scores) / 5, 1)
+
+    confidence = 0.6 * top_score + 0.3 * avg_score + 0.1 * coverage
+
+    confidence = 0.5 + (confidence * 0.5)
+
+    confidence = round(confidence, 2)
+
+    logger.info(
+        "Confidence Score: %.2f",
+        confidence,
+    )
+
+    return confidence
