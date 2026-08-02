@@ -6,7 +6,9 @@ from langchain_postgres import PGVector
 
 from app.core.logger import logger
 
+
 load_dotenv()
+
 
 PG_CONNECTION = os.getenv("PG_CONNECTION_STRING")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL")
@@ -14,27 +16,49 @@ EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL")
 
 def get_embeddings() -> OpenAIEmbeddings:
     """
-    Initialize and return the OpenAI embedding model.
+    Initialize and return embedding model.
     """
 
     try:
-        if not EMBEDDING_MODEL:
-            raise ValueError("EMBEDDING_MODEL is missing in the .env file.")
 
-        logger.info("Loading embedding model...")
+        if not EMBEDDING_MODEL:
+            raise ValueError(
+                "Embedding configuration is missing."
+            )
+
+
+        logger.info(
+            "Loading embedding model..."
+        )
+
 
         embeddings = OpenAIEmbeddings(
             model=EMBEDDING_MODEL,
             dimensions=1536,
         )
 
-        logger.info("Embedding model loaded successfully.")
+
+        logger.info(
+            "Embedding model loaded successfully."
+        )
+
 
         return embeddings
 
+
     except Exception as e:
-        logger.exception("Failed to initialize embedding model.")
-        raise RuntimeError(f"Embedding initialization failed: {str(e)}") from e
+
+        logger.exception(
+            "Embedding initialization failed: %s",
+            str(e)
+        )
+
+
+        raise RuntimeError(
+            "Unable to process document. "
+            "Please verify configuration."
+        )
+
 
 
 def get_vector_store(
@@ -42,17 +66,21 @@ def get_vector_store(
     pre_delete_collection: bool = False,
 ) -> PGVector:
     """
-    Initialize and return PGVector vector store.
+    Initialize and return vector store.
     """
 
     try:
+
         if not PG_CONNECTION:
-            raise ValueError("PG_CONNECTION_STRING is missing in the .env file.")
+            raise ValueError(
+                "Storage configuration is missing."
+            )
+
 
         logger.info(
-            "Connecting to PGVector collection: %s",
-            collection_name,
+            "Connecting to document storage."
         )
+
 
         vector_store = PGVector(
             collection_name=collection_name,
@@ -62,11 +90,24 @@ def get_vector_store(
             pre_delete_collection=pre_delete_collection,
         )
 
-        logger.info("Connected to PGVector successfully.")
+
+        logger.info(
+            "Document storage connected successfully."
+        )
+
 
         return vector_store
 
-    except Exception as e:
-        logger.exception("Failed to initialize PGVector.")
 
-        raise RuntimeError(f"Database connection failed: {str(e)}") from e
+    except Exception as e:
+
+        logger.exception(
+            "Storage connection failed: %s",
+            str(e)
+        )
+
+
+        raise RuntimeError(
+            "Unable to save document. "
+            "Please verify Connection string configuration."
+        )

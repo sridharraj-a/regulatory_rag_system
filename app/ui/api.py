@@ -23,26 +23,52 @@ def _parse_response(response: Response) -> tuple[dict[str, Any] | None, str | No
 
     try:
         data = response.json()
+
     except Exception:
-        return None, f"Invalid JSON returned by API.\n\nStatus: {response.status_code}"
+
+        return (
+            None,
+            f"Invalid response received from API.\n\nStatus: {response.status_code}",
+        )
+
 
     if response.ok:
+
         return data, None
 
-    # Custom FastAPI ErrorResponse
+
+
     if isinstance(data, dict):
 
+        # FastAPI HTTPException response
+        detail = data.get("detail")
+
+        if detail:
+
+            return None, detail
+
+
+        # Custom ErrorResponse format
         message = data.get("message")
 
         code = data.get("code")
 
+
         if message:
+
             if code:
+
                 return None, f"{code}\n\n{message}"
 
             return None, message
 
-    return None, f"HTTP {response.status_code}"
+
+
+    return (
+        None,
+        f"Request failed with status code {response.status_code}",
+    )
+
 
 
 # ------------------------------------------------------------------
@@ -64,6 +90,7 @@ def query_api(
         "history": history or [],
     }
 
+
     try:
 
         response = requests.post(
@@ -71,7 +98,11 @@ def query_api(
             json=payload,
             timeout=REQUEST_TIMEOUT,
         )
+
+
         return _parse_response(response)
+
+
 
     except ConnectionError:
 
@@ -81,17 +112,33 @@ def query_api(
             "Please ensure the FastAPI server is running.",
         )
 
+
+
     except Timeout:
 
-        return (None, "The request timed out while waiting for the API.")
+        return (
+            None,
+            "The request timed out while waiting for the API.",
+        )
+
+
 
     except RequestException as ex:
 
-        return (None, str(ex))
+        return (
+            None,
+            str(ex),
+        )
+
+
 
     except Exception as ex:
 
-        return (None, f"Unexpected error:\n\n{ex}")
+        return (
+            None,
+            f"Unexpected error:\n\n{ex}",
+        )
+
 
 
 # ------------------------------------------------------------------
@@ -107,7 +154,12 @@ def upload_pdf(uploaded_file) -> tuple[dict[str, Any] | None, str | None]:
 
     if uploaded_file is None:
 
-        return (None, "Please choose a PDF first.")
+        return (
+            None,
+            "Please choose a PDF first.",
+        )
+
+
 
     try:
 
@@ -119,29 +171,52 @@ def upload_pdf(uploaded_file) -> tuple[dict[str, Any] | None, str | None]:
             )
         }
 
+
         response = requests.post(
             UPLOAD_API_URL,
             files=files,
             timeout=300,
         )
 
+
         return _parse_response(response)
+
+
 
     except ConnectionError:
 
-        return (None, "Unable to connect to the Regulatory API.")
+        return (
+            None,
+            "Unable to connect to the Regulatory API.",
+        )
+
+
 
     except Timeout:
 
-        return (None, "Document upload timed out.")
+        return (
+            None,
+            "Document upload timed out.",
+        )
+
+
 
     except RequestException as ex:
 
-        return (None, str(ex))
+        return (
+            None,
+            str(ex),
+        )
+
+
 
     except Exception as ex:
 
-        return (None, f"Unexpected upload error:\n\n{ex}")
+        return (
+            None,
+            f"Unexpected upload error:\n\n{ex}",
+        )
+
 
 
 # ------------------------------------------------------------------
@@ -159,11 +234,15 @@ def check_api_health() -> bool:
             timeout=5,
         )
 
+
         return response.status_code == 200
+
+
 
     except Exception:
 
         return False
+
 
 
 # ------------------------------------------------------------------
@@ -181,11 +260,18 @@ def get_api_version() -> str:
             timeout=5,
         )
 
+
         if response.ok:
 
-            return response.json().get("version", "-")
+            return response.json().get(
+                "version",
+                "-"
+            )
+
 
     except Exception:
+
         pass
+
 
     return "-"

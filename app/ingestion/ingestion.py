@@ -1,19 +1,25 @@
 import os
 import re
+import shutil
 
 import tiktoken
 from dotenv import load_dotenv
+from fastapi import HTTPException, UploadFile
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.core.db import get_vector_store
 from app.core.logger import logger
 
-# Load environment variables
+
 load_dotenv()
 
 
-# Initialize tokenizer
+UPLOAD_FOLDER = os.path.join("app", "data")
+
+ALLOWED_EXTENSIONS = {".pdf"}
+
+
 try:
     encoding = tiktoken.get_encoding("cl100k_base")
 except Exception:
@@ -23,8 +29,8 @@ except Exception:
 def token_length(text: str) -> int:
     """
     Returns token count for a given text.
-    Falls back to character count if tokenizer is unavailable.
     """
+
     if encoding is None:
         return len(text)
 
@@ -44,55 +50,118 @@ def clean_text(text: str) -> str:
     return text.strip()
 
 
+def save_uploaded_file(file: UploadFile) -> str:
+    """
+    Saves uploaded PDF file into data folder.
+    """
+
+    try:
+        os.makedirs(
+            UPLOAD_FOLDER,
+            exist_ok=True
+        )
+
+        file_path = os.path.join(
+            UPLOAD_FOLDER,
+            file.filename
+        )
+
+        if os.path.exists(file_path):
+            raise HTTPException(
+                status_code=409,
+                detail="File already exists."
+            )
+
+        logger.info(
+            "Saving uploaded file: %s",
+            file_path
+        )
+
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(
+                file.file,
+                buffer
+            )
+
+        logger.info(
+            "File saved successfully."
+        )
+
+        return file_path
+
+
+    except HTTPException:
+        raise
+
+
+    except Exception as e:
+        logger.exception(
+            "Error while saving uploaded file."
+        )
+
+        raise RuntimeError(
+            f"Unable to save uploaded file: {str(e)}"
+        ) from e
+
+
 def ingest_pdf(file_path: str) -> None:
     """
-    Reads a PDF, creates chunks, generates embeddings,
-    and stores them in PGVector.
+    Reads PDF, creates chunks,
+    generates embeddings and stores in PGVector.
     """
 
     try:
 
-        logger.info("========== INGESTION STARTED ==========")
+        logger.info(
+            "========== INGESTION STARTED =========="
+        )
 
-        # -------------------------------------------------
-        # Validate file
-        # -------------------------------------------------
 
         if not os.path.exists(file_path):
-            raise FileNotFoundError(f"PDF not found: {file_path}")
+            raise FileNotFoundError(
+                "PDF file not found."
+            )
+
 
         if not file_path.lower().endswith(".pdf"):
-            raise ValueError("Only PDF files are supported.")
+            raise ValueError(
+                "Only PDF files are supported."
+            )
 
-        logger.info("Loading PDF...")
 
-        loader = PyPDFLoader(file_path)
+        loader = PyPDFLoader(
+            file_path
+        )
 
         docs = loader.load()
 
+
         if not docs:
-            raise ValueError("PDF contains no readable content.")
+            raise ValueError(
+                "PDF contains no readable content."
+            )
 
-        logger.info("Loaded %s pages.", len(docs))
 
-        # -------------------------------------------------
-        # Clean extracted text
-        # -------------------------------------------------
+        logger.info(
+            "Loaded %s pages.",
+            len(docs)
+        )
 
-        logger.info("Cleaning extracted text...")
-
-        for doc in docs:
-            doc.page_content = clean_text(doc.page_content)
-
-        # -------------------------------------------------
-        # Metadata
-        # -------------------------------------------------
-
-        logger.info("Adding metadata...")
-
-        last_updated = os.path.getmtime(file_path)
 
         for doc in docs:
+
+            doc.page_content = clean_text(
+                doc.page_content
+            )
+
+
+        last_updated = os.path.getmtime(
+            file_path
+        )
+
+
+        for doc in docs:
+
             doc.metadata.update(
                 {
                     "source": file_path,
@@ -102,11 +171,6 @@ def ingest_pdf(file_path: str) -> None:
                 }
             )
 
-        # -------------------------------------------------
-        # Chunking
-        # -------------------------------------------------
-
-        logger.info("Chunking document...")
 
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=512,
@@ -115,65 +179,145 @@ def ingest_pdf(file_path: str) -> None:
             separators=[
                 "\n\n",
                 "\n",
-                # "Q",
-                # "Source:",
                 " ",
                 "",
             ],
         )
 
-        chunks = splitter.split_documents(docs)
+
+        chunks = splitter.split_documents(
+            docs
+        )
+
 
         if not chunks:
-            raise ValueError("Chunking failed. No chunks were created.")
+            raise ValueError(
+                "No document chunks created."
+            )
+
 
         logger.info(
             "Total chunks created: %s",
-            len(chunks),
+            len(chunks)
         )
 
-        # -------------------------------------------------
-        # Store embeddings
-        # -------------------------------------------------
 
-        logger.info("Connecting to PGVector...")
+        vector_store = get_vector_store(
+            collection_name="reg_support_desk"
+        )
 
-        vector_store = get_vector_store(collection_name="reg_support_desk")
 
-        logger.info("Saving embeddings...")
+        vector_store.add_documents(
+            chunks
+        )
 
-        vector_store.add_documents(chunks)
 
         logger.info(
             "Successfully indexed %s chunks.",
-            len(chunks),
+            len(chunks)
         )
 
-        logger.info("========== INGESTION COMPLETED ==========")
+
+        logger.info(
+            "========== INGESTION COMPLETED =========="
+        )
+
 
     except FileNotFoundError as e:
 
-        logger.error(str(e))
-        raise
+        logger.error(
+            str(e)
+        )
+
+        raise RuntimeError(
+            "The uploaded document could not be found."
+        )
+
 
     except ValueError as e:
 
-        logger.error(str(e))
-        raise
+        logger.error(
+            str(e)
+        )
+
+        raise RuntimeError(
+            "Invalid document. Please upload a valid PDF file."
+        )
+
 
     except Exception as e:
 
-        logger.exception("Unexpected error during ingestion.")
+        logger.exception(
+            "Document ingestion failed: %s",
+            str(e)
+        )
 
-        raise RuntimeError(f"PDF ingestion failed: {str(e)}") from e
+        raise RuntimeError(
+            "Document processing failed. Please try again."
+        )
 
 
-if __name__ == "__main__":
+def upload_and_ingest(file: UploadFile):
+    """
+    Handles file validation, saving and ingestion.
+    """
 
     try:
 
-        ingest_pdf(r"app\data\Capstone_Project_1_Regulatory_Compliance_System_FAQ.pdf")
+        if file is None:
+            raise HTTPException(
+                status_code=400,
+                detail="No file uploaded."
+            )
+
+
+        if not file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="Filename is missing."
+            )
+
+
+        extension = os.path.splitext(
+            file.filename
+        )[1].lower()
+
+
+        if extension not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail="Only PDF files are supported."
+            )
+
+
+        file_path = save_uploaded_file(
+            file
+        )
+
+
+        ingest_pdf(
+            file_path
+        )
+
+
+        return {
+            "status": "success",
+            "message": "File uploaded and indexed successfully.",
+            "file_name": file.filename,
+            "location": file_path,
+        }
+
+
+    except HTTPException:
+        raise
+
 
     except Exception as e:
 
-        logger.error("Application failed: %s", str(e))
+        logger.exception(
+            "Upload and ingestion failed."
+        )
+
+        raise RuntimeError(
+            str(e)
+        )
